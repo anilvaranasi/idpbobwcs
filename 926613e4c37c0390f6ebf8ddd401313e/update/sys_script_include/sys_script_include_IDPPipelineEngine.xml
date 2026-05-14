@@ -1,0 +1,390 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_146833_idpkiroq.IDPPipelineEngine</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description>Business logic engine for Pipeline management. Handles CI/CD pipelines, executions, and metrics.</description>
+        <name>IDPPipelineEngine</name>
+        <script><![CDATA[var IDPPipelineEngine = Class.create();
+IDPPipelineEngine.prototype = {
+    initialize: function() {
+        this.tableName = 'u_idp_pipeline';
+        this.logger = new GSLog('x_146833_idpkiroq.IDPPipelineEngine', 'IDPPipelineEngine');
+    },
+
+    /**
+     * Get all pipelines with optional filtering
+     * @param {Object} filters - Filter criteria
+     * @param {Number} limit - Maximum number of records to return
+     * @param {Number} offset - Number of records to skip
+     * @returns {Object} - {success: boolean, data: array, count: number, message: string}
+     */
+    getAll: function(filters, limit, offset) {
+        try {
+            var gr = new GlideRecord(this.tableName);
+            
+            // Apply filters dynamically
+            if (filters) {
+                for (var key in filters) {
+                    if (filters.hasOwnProperty(key) && filters[key]) {
+                        gr.addQuery(key, filters[key]);
+                    }
+                }
+            }
+            
+            // Get total count
+            gr.query();
+            var totalCount = gr.getRowCount();
+            
+            // Apply pagination
+            if (limit) {
+                gr.setLimit(limit);
+            }
+            if (offset) {
+                gr.setOffset(offset);
+            }
+            
+            gr.orderByDesc('sys_created_on');
+            gr.query();
+            
+            var records = [];
+            while (gr.next()) {
+                records.push(this._serialize(gr));
+            }
+            
+            return {
+                success: true,
+                data: records,
+                count: totalCount,
+                message: 'pipelines retrieved successfully'
+            };
+        } catch (e) {
+            this.logger.error('Error getting pipelines: ' + e.message);
+            return {
+                success: false,
+                data: [],
+                count: 0,
+                message: 'Error retrieving pipelines: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Get a single pipeline by sys_id
+     * @param {String} sysId - Record sys_id
+     * @returns {Object} - {success: boolean, data: object, message: string}
+     */
+    get: function(sysId) {
+        try {
+            if (!sysId) {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'sys_id is required'
+                };
+            }
+            
+            var gr = new GlideRecord(this.tableName);
+            if (gr.get(sysId)) {
+                return {
+                    success: true,
+                    data: this._serialize(gr),
+                    message: 'pipeline retrieved successfully'
+                };
+            } else {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'pipeline not found'
+                };
+            }
+        } catch (e) {
+            this.logger.error('Error getting pipeline: ' + e.message);
+            return {
+                success: false,
+                data: null,
+                message: 'Error retrieving pipeline: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Create a new pipeline
+     * @param {Object} data - Record data
+     * @returns {Object} - {success: boolean, data: object, message: string}
+     */
+    create: function(data) {
+        try {
+            // Validate required fields
+            var validation = this._validate(data, true);
+            if (!validation.valid) {
+                return {
+                    success: false,
+                    data: null,
+                    message: validation.message
+                };
+            }
+            
+            // Check for duplicates if unique field exists
+            if (data.pipeline_name) {
+                var checkGr = new GlideRecord(this.tableName);
+                checkGr.addQuery('pipeline_name', data.pipeline_name);
+                checkGr.query();
+                if (checkGr.hasNext()) {
+                    return {
+                        success: false,
+                        data: null,
+                        message: 'pipeline with this pipeline_name already exists'
+                    };
+                }
+            }
+            
+            // Create record
+            var gr = new GlideRecord(this.tableName);
+            gr.initialize();
+            
+            // Set all fields from data
+            for (var field in data) {
+                if (data.hasOwnProperty(field) && data[field] !== undefined) {
+                    gr.setValue(field, data[field]);
+                }
+            }
+            
+            var sysId = gr.insert();
+            
+            if (sysId) {
+                this.logger.info('pipeline created: ' + sysId);
+                return {
+                    success: true,
+                    data: this._serialize(gr),
+                    message: 'pipeline created successfully'
+                };
+            } else {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'Failed to create pipeline'
+                };
+            }
+        } catch (e) {
+            this.logger.error('Error creating pipeline: ' + e.message);
+            return {
+                success: false,
+                data: null,
+                message: 'Error creating pipeline: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Update an existing pipeline
+     * @param {String} sysId - Record sys_id
+     * @param {Object} data - Updated data
+     * @returns {Object} - {success: boolean, data: object, message: string}
+     */
+    update: function(sysId, data) {
+        try {
+            if (!sysId) {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'sys_id is required'
+                };
+            }
+            
+            var gr = new GlideRecord(this.tableName);
+            if (!gr.get(sysId)) {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'pipeline not found'
+                };
+            }
+            
+            // Validate data
+            var validation = this._validate(data, false);
+            if (!validation.valid) {
+                return {
+                    success: false,
+                    data: null,
+                    message: validation.message
+                };
+            }
+            
+            // Update fields
+            for (var field in data) {
+                if (data.hasOwnProperty(field) && data[field] !== undefined) {
+                    gr.setValue(field, data[field]);
+                }
+            }
+            
+            gr.update();
+            
+            this.logger.info('pipeline updated: ' + sysId);
+            return {
+                success: true,
+                data: this._serialize(gr),
+                message: 'pipeline updated successfully'
+            };
+        } catch (e) {
+            this.logger.error('Error updating pipeline: ' + e.message);
+            return {
+                success: false,
+                data: null,
+                message: 'Error updating pipeline: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Delete a pipeline
+     * @param {String} sysId - Record sys_id
+     * @returns {Object} - {success: boolean, message: string}
+     */
+    delete: function(sysId) {
+        try {
+            if (!sysId) {
+                return {
+                    success: false,
+                    message: 'sys_id is required'
+                };
+            }
+            
+            var gr = new GlideRecord(this.tableName);
+            if (!gr.get(sysId)) {
+                return {
+                    success: false,
+                    message: 'pipeline not found'
+                };
+            }
+            
+            gr.deleteRecord();
+            
+            this.logger.info('pipeline deleted: ' + sysId);
+            return {
+                success: true,
+                message: 'pipeline deleted successfully'
+            };
+        } catch (e) {
+            this.logger.error('Error deleting pipeline: ' + e.message);
+            return {
+                success: false,
+                message: 'Error deleting pipeline: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Search pipelines
+     * @param {String} query - Search query
+     * @param {Number} limit - Maximum number of results
+     * @returns {Object} - {success: boolean, data: array, message: string}
+     */
+    search: function(query, limit) {
+        try {
+            if (!query) {
+                return {
+                    success: false,
+                    data: [],
+                    message: 'Search query is required'
+                };
+            }
+            
+            var gr = new GlideRecord(this.tableName);
+            var searchFields = ['pipeline_name', 'source_repository', 'branch'];
+            
+            // Build OR query for all search fields
+            for (var i = 0; i < searchFields.length; i++) {
+                if (i === 0) {
+                    gr.addQuery(searchFields[i], 'CONTAINS', query);
+                } else {
+                    gr.addOrCondition(searchFields[i], 'CONTAINS', query);
+                }
+            }
+            
+            if (limit) {
+                gr.setLimit(limit);
+            }
+            
+            gr.orderBy('pipeline_name');
+            gr.query();
+            
+            var records = [];
+            while (gr.next()) {
+                records.push(this._serialize(gr));
+            }
+            
+            return {
+                success: true,
+                data: records,
+                message: 'Search completed successfully'
+            };
+        } catch (e) {
+            this.logger.error('Error searching pipelines: ' + e.message);
+            return {
+                success: false,
+                data: [],
+                message: 'Error searching pipelines: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Serialize GlideRecord to object
+     * @private
+     */
+    _serialize: function(gr) {
+        var obj = {};
+        var fields = gr.getFields();
+        
+        for (var i = 0; i < fields.size(); i++) {
+            var field = fields.get(i);
+            var fieldName = field.getName();
+            obj[fieldName] = gr.getValue(fieldName);
+            
+            // Add display value for reference fields
+            if (field.getED().isReference()) {
+                obj[fieldName + '_display'] = gr.getDisplayValue(fieldName);
+            }
+        }
+        
+        return obj;
+    },
+
+    /**
+     * Validate data
+     * @private
+     */
+    _validate: function(data, isCreate) {
+        if (isCreate && !data.pipeline_name) {
+            return {
+                valid: false,
+                message: 'pipeline_name is required'
+            };
+        }
+        
+        return {
+            valid: true,
+            message: 'Validation passed'
+        };
+    },
+
+    type: 'IDPPipelineEngine'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2026-05-14 16:45:00</sys_created_on>
+        <sys_id>0a6613e4c37c0390f6ebf8ddd4015004</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>IDPPipelineEngine</sys_name>
+        <sys_package display_value="IDP Kiroq" source="x_146833_idpkiroq">926613e4c37c0390f6ebf8ddd401313e</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="IDP Kiroq">926613e4c37c0390f6ebf8ddd401313e</sys_scope>
+        <sys_update_name>sys_script_include_0a6613e4c37c0390f6ebf8ddd4015004</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2026-05-14 16:45:00</sys_updated_on>
+    </sys_script_include>
+</record_update>

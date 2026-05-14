@@ -1,0 +1,533 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_146833_idpkiroq.IDPProjectEngine</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description>Business logic engine for IDP Project management. Handles CRUD operations, validation, and project lifecycle management.</description>
+        <name>IDPProjectEngine</name>
+        <script><![CDATA[var IDPProjectEngine = Class.create();
+IDPProjectEngine.prototype = {
+    initialize: function() {
+        this.tableName = 'u_idp_project';
+        this.logger = new GSLog('x_146833_idpkiroq.IDPProjectEngine', 'IDPProjectEngine');
+    },
+
+    /**
+     * Get all projects with optional filtering
+     * @param {Object} filters - Filter criteria (status, owner, team, tags)
+     * @param {Number} limit - Maximum number of records to return
+     * @param {Number} offset - Number of records to skip
+     * @returns {Object} - {success: boolean, data: array, count: number, message: string}
+     */
+    getProjects: function(filters, limit, offset) {
+        try {
+            var gr = new GlideRecord(this.tableName);
+            
+            // Apply filters
+            if (filters) {
+                if (filters.status) {
+                    gr.addQuery('status', filters.status);
+                }
+                if (filters.owner) {
+                    gr.addQuery('owner', filters.owner);
+                }
+                if (filters.team) {
+                    gr.addQuery('team', filters.team);
+                }
+                if (filters.tags) {
+                    gr.addQuery('tags', 'CONTAINS', filters.tags);
+                }
+                if (filters.project_name) {
+                    gr.addQuery('project_name', 'CONTAINS', filters.project_name);
+                }
+            }
+            
+            // Get total count
+            gr.query();
+            var totalCount = gr.getRowCount();
+            
+            // Apply pagination
+            if (limit) {
+                gr.setLimit(limit);
+            }
+            if (offset) {
+                gr.setOffset(offset);
+            }
+            
+            gr.orderByDesc('sys_created_on');
+            gr.query();
+            
+            var projects = [];
+            while (gr.next()) {
+                projects.push(this._serializeProject(gr));
+            }
+            
+            return {
+                success: true,
+                data: projects,
+                count: totalCount,
+                message: 'Projects retrieved successfully'
+            };
+        } catch (e) {
+            this.logger.error('Error getting projects: ' + e.message);
+            return {
+                success: false,
+                data: [],
+                count: 0,
+                message: 'Error retrieving projects: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Get a single project by sys_id
+     * @param {String} sysId - Project sys_id
+     * @returns {Object} - {success: boolean, data: object, message: string}
+     */
+    getProject: function(sysId) {
+        try {
+            if (!sysId) {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'Project sys_id is required'
+                };
+            }
+            
+            var gr = new GlideRecord(this.tableName);
+            if (gr.get(sysId)) {
+                return {
+                    success: true,
+                    data: this._serializeProject(gr),
+                    message: 'Project retrieved successfully'
+                };
+            } else {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'Project not found'
+                };
+            }
+        } catch (e) {
+            this.logger.error('Error getting project: ' + e.message);
+            return {
+                success: false,
+                data: null,
+                message: 'Error retrieving project: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Create a new project
+     * @param {Object} data - Project data
+     * @returns {Object} - {success: boolean, data: object, message: string}
+     */
+    createProject: function(data) {
+        try {
+            // Validate required fields
+            var validation = this._validateProjectData(data, true);
+            if (!validation.valid) {
+                return {
+                    success: false,
+                    data: null,
+                    message: validation.message
+                };
+            }
+            
+            // Check for duplicate project name
+            var checkGr = new GlideRecord(this.tableName);
+            checkGr.addQuery('project_name', data.project_name);
+            checkGr.query();
+            if (checkGr.hasNext()) {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'Project with this name already exists'
+                };
+            }
+            
+            // Create project
+            var gr = new GlideRecord(this.tableName);
+            gr.initialize();
+            gr.project_name = data.project_name;
+            gr.description = data.description || '';
+            gr.owner = data.owner || gs.getUserID();
+            gr.team = data.team || '';
+            gr.repository_url = data.repository_url || '';
+            gr.environments = data.environments || '';
+            gr.pipelines = data.pipelines || '';
+            gr.status = data.status || 'active';
+            gr.tags = data.tags || '';
+            gr.created_date = new GlideDateTime();
+            
+            var sysId = gr.insert();
+            
+            if (sysId) {
+                this.logger.info('Project created: ' + data.project_name + ' (' + sysId + ')');
+                return {
+                    success: true,
+                    data: this._serializeProject(gr),
+                    message: 'Project created successfully'
+                };
+            } else {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'Failed to create project'
+                };
+            }
+        } catch (e) {
+            this.logger.error('Error creating project: ' + e.message);
+            return {
+                success: false,
+                data: null,
+                message: 'Error creating project: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Update an existing project
+     * @param {String} sysId - Project sys_id
+     * @param {Object} data - Updated project data
+     * @returns {Object} - {success: boolean, data: object, message: string}
+     */
+    updateProject: function(sysId, data) {
+        try {
+            if (!sysId) {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'Project sys_id is required'
+                };
+            }
+            
+            var gr = new GlideRecord(this.tableName);
+            if (!gr.get(sysId)) {
+                return {
+                    success: false,
+                    data: null,
+                    message: 'Project not found'
+                };
+            }
+            
+            // Validate data
+            var validation = this._validateProjectData(data, false);
+            if (!validation.valid) {
+                return {
+                    success: false,
+                    data: null,
+                    message: validation.message
+                };
+            }
+            
+            // Check for duplicate project name (if changing name)
+            if (data.project_name && data.project_name != gr.getValue('project_name')) {
+                var checkGr = new GlideRecord(this.tableName);
+                checkGr.addQuery('project_name', data.project_name);
+                checkGr.addQuery('sys_id', '!=', sysId);
+                checkGr.query();
+                if (checkGr.hasNext()) {
+                    return {
+                        success: false,
+                        data: null,
+                        message: 'Project with this name already exists'
+                    };
+                }
+            }
+            
+            // Update fields
+            if (data.project_name) gr.project_name = data.project_name;
+            if (data.description !== undefined) gr.description = data.description;
+            if (data.owner) gr.owner = data.owner;
+            if (data.team) gr.team = data.team;
+            if (data.repository_url !== undefined) gr.repository_url = data.repository_url;
+            if (data.environments !== undefined) gr.environments = data.environments;
+            if (data.pipelines !== undefined) gr.pipelines = data.pipelines;
+            if (data.status) gr.status = data.status;
+            if (data.tags !== undefined) gr.tags = data.tags;
+            
+            gr.update();
+            
+            this.logger.info('Project updated: ' + gr.getValue('project_name') + ' (' + sysId + ')');
+            return {
+                success: true,
+                data: this._serializeProject(gr),
+                message: 'Project updated successfully'
+            };
+        } catch (e) {
+            this.logger.error('Error updating project: ' + e.message);
+            return {
+                success: false,
+                data: null,
+                message: 'Error updating project: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Delete a project
+     * @param {String} sysId - Project sys_id
+     * @returns {Object} - {success: boolean, message: string}
+     */
+    deleteProject: function(sysId) {
+        try {
+            if (!sysId) {
+                return {
+                    success: false,
+                    message: 'Project sys_id is required'
+                };
+            }
+            
+            var gr = new GlideRecord(this.tableName);
+            if (!gr.get(sysId)) {
+                return {
+                    success: false,
+                    message: 'Project not found'
+                };
+            }
+            
+            var projectName = gr.getValue('project_name');
+            
+            // Check for dependencies (environments, pipelines, etc.)
+            var dependencies = this._checkDependencies(sysId);
+            if (dependencies.hasDepend) {
+                return {
+                    success: false,
+                    message: 'Cannot delete project with active dependencies: ' + dependencies.message
+                };
+            }
+            
+            gr.deleteRecord();
+            
+            this.logger.info('Project deleted: ' + projectName + ' (' + sysId + ')');
+            return {
+                success: true,
+                message: 'Project deleted successfully'
+            };
+        } catch (e) {
+            this.logger.error('Error deleting project: ' + e.message);
+            return {
+                success: false,
+                message: 'Error deleting project: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Search projects by name or description
+     * @param {String} query - Search query
+     * @param {Number} limit - Maximum number of results
+     * @returns {Object} - {success: boolean, data: array, message: string}
+     */
+    searchProjects: function(query, limit) {
+        try {
+            if (!query) {
+                return {
+                    success: false,
+                    data: [],
+                    message: 'Search query is required'
+                };
+            }
+            
+            var gr = new GlideRecord(this.tableName);
+            gr.addQuery('project_name', 'CONTAINS', query)
+                .addOrCondition('description', 'CONTAINS', query)
+                .addOrCondition('tags', 'CONTAINS', query);
+            
+            if (limit) {
+                gr.setLimit(limit);
+            }
+            
+            gr.orderBy('project_name');
+            gr.query();
+            
+            var projects = [];
+            while (gr.next()) {
+                projects.push(this._serializeProject(gr));
+            }
+            
+            return {
+                success: true,
+                data: projects,
+                message: 'Search completed successfully'
+            };
+        } catch (e) {
+            this.logger.error('Error searching projects: ' + e.message);
+            return {
+                success: false,
+                data: [],
+                message: 'Error searching projects: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Archive a project (set status to archived)
+     * @param {String} sysId - Project sys_id
+     * @returns {Object} - {success: boolean, message: string}
+     */
+    archiveProject: function(sysId) {
+        try {
+            if (!sysId) {
+                return {
+                    success: false,
+                    message: 'Project sys_id is required'
+                };
+            }
+            
+            var gr = new GlideRecord(this.tableName);
+            if (!gr.get(sysId)) {
+                return {
+                    success: false,
+                    message: 'Project not found'
+                };
+            }
+            
+            gr.status = 'archived';
+            gr.update();
+            
+            this.logger.info('Project archived: ' + gr.getValue('project_name') + ' (' + sysId + ')');
+            return {
+                success: true,
+                message: 'Project archived successfully'
+            };
+        } catch (e) {
+            this.logger.error('Error archiving project: ' + e.message);
+            return {
+                success: false,
+                message: 'Error archiving project: ' + e.message
+            };
+        }
+    },
+
+    /**
+     * Serialize project GlideRecord to object
+     * @private
+     */
+    _serializeProject: function(gr) {
+        return {
+            sys_id: gr.getValue('sys_id'),
+            project_name: gr.getValue('project_name'),
+            description: gr.getValue('description'),
+            owner: {
+                sys_id: gr.getValue('owner'),
+                name: gr.getDisplayValue('owner')
+            },
+            team: {
+                sys_id: gr.getValue('team'),
+                name: gr.getDisplayValue('team')
+            },
+            repository_url: gr.getValue('repository_url'),
+            environments: gr.getValue('environments'),
+            pipelines: gr.getValue('pipelines'),
+            status: gr.getValue('status'),
+            created_date: gr.getValue('created_date'),
+            tags: gr.getValue('tags'),
+            sys_created_on: gr.getValue('sys_created_on'),
+            sys_updated_on: gr.getValue('sys_updated_on')
+        };
+    },
+
+    /**
+     * Validate project data
+     * @private
+     */
+    _validateProjectData: function(data, isCreate) {
+        if (isCreate && !data.project_name) {
+            return {
+                valid: false,
+                message: 'Project name is required'
+            };
+        }
+        
+        if (data.project_name && data.project_name.length > 100) {
+            return {
+                valid: false,
+                message: 'Project name must be 100 characters or less'
+            };
+        }
+        
+        if (data.repository_url && !this._isValidUrl(data.repository_url)) {
+            return {
+                valid: false,
+                message: 'Invalid repository URL'
+            };
+        }
+        
+        if (data.status && !['active', 'archived'].includes(data.status)) {
+            return {
+                valid: false,
+                message: 'Invalid status. Must be "active" or "archived"'
+            };
+        }
+        
+        return {
+            valid: true,
+            message: 'Validation passed'
+        };
+    },
+
+    /**
+     * Check for project dependencies
+     * @private
+     */
+    _checkDependencies: function(projectSysId) {
+        var dependencies = [];
+        
+        // Check environments
+        var envGr = new GlideRecord('u_idp_environment_request');
+        envGr.addQuery('project_name', projectSysId);
+        envGr.addQuery('status', '!=', 'decommissioned');
+        envGr.query();
+        if (envGr.hasNext()) {
+            dependencies.push('active environments');
+        }
+        
+        // Check pipelines
+        var pipeGr = new GlideRecord('u_idp_pipeline');
+        pipeGr.addQuery('project', projectSysId);
+        pipeGr.addQuery('status', '!=', 'failed');
+        pipeGr.query();
+        if (pipeGr.hasNext()) {
+            dependencies.push('active pipelines');
+        }
+        
+        return {
+            hasDependencies: dependencies.length > 0,
+            message: dependencies.join(', ')
+        };
+    },
+
+    /**
+     * Validate URL format
+     * @private
+     */
+    _isValidUrl: function(url) {
+        if (!url) return true; // Empty URL is valid
+        var urlPattern = /^(https?:\/\/)?([\da-z\.-]+)\.([a-z\.]{2,6})([\/\w \.-]*)*\/?$/;
+        return urlPattern.test(url);
+    },
+
+    type: 'IDPProjectEngine'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2026-05-14 16:45:00</sys_created_on>
+        <sys_id>0a6613e4c37c0390f6ebf8ddd4015000</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>IDPProjectEngine</sys_name>
+        <sys_package display_value="IDP Kiroq" source="x_146833_idpkiroq">926613e4c37c0390f6ebf8ddd401313e</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="IDP Kiroq">926613e4c37c0390f6ebf8ddd401313e</sys_scope>
+        <sys_update_name>sys_script_include_0a6613e4c37c0390f6ebf8ddd4015000</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2026-05-14 16:45:00</sys_updated_on>
+    </sys_script_include>
+</record_update>
+
+<!-- Made with Bob -->
