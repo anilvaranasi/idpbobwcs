@@ -1,0 +1,26 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<record_update table="sys_choice">
+    <sys_choice action="INSERT_OR_UPDATE">
+        <dependent_value/>
+        <element>enforcement_level</element>
+        <hint/>
+        <inactive>false</inactive>
+        <label>Advisory</label>
+        <language>en</language>
+        <name>u_idp_compliance</name>
+        <sequence>100</sequence>
+        <sys_class_name>sys_choice</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2026-05-14 16:02:00</sys_created_on>
+        <sys_id>0a6613e4c37c0390f6ebf8ddd4014030</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>u_idp_compliance.enforcement_level</sys_name>
+        <sys_package display_value="IDP Kiroq" source="x_146833_idpkiroq">926613e4c37c0390f6ebf8ddd401313e</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="IDP Kiroq">926613e4c37c0390f6ebf8ddd401313e</sys_scope>
+        <sys_update_name>sys_choice_u_idp_compliance_enforcement_level_advisory</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2026-05-14 16:02:00</sys_updated_on>
+        <value>advisory</value>
+    </sys_choice>
+</record_update>
